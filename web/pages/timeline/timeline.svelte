@@ -16,6 +16,13 @@ interface VisibleRow
     to:number|null
 }
 
+interface TimelineDrag
+{
+    pointerId:number
+    startX:number
+    startScrollLeft:number
+}
+
 let tasks:TimeEntry[]=$state([]);
 let loading:boolean=$state(true);
 let loadError:string=$state("");
@@ -24,6 +31,7 @@ let expanded:SvelteSet<string>=$state(new SvelteSet());
 let timelineScroll:HTMLDivElement|undefined=$state();
 let zoomScale:number=$state(1);
 let viewportWidth:number=$state(1000);
+let dragState:TimelineDrag|null=$state(null);
 
 const groups:TimelineGroup[]=$derived(buildTimeline(tasks,now));
 const extent=$derived.by(()=>{
@@ -180,6 +188,32 @@ function focusRow(row:VisibleRow):void
     const center=(position(row.from)+position(row.to))/200*chartWidth;
     timelineScroll.scrollTo({left:Math.max(0,center-visibleChartWidth/2),behavior:"smooth"});
 }
+
+function startTimelineDrag(event:PointerEvent):void
+{
+    const element=event.currentTarget as HTMLDivElement;
+    const target=event.target;
+    if (event.button!==0 || !(target instanceof Element) || !target.closest(".chart")) return;
+    const labelWidth=element.querySelector<HTMLElement>(".axis-label")?.getBoundingClientRect().width??labelColumnWidth;
+    if (element.scrollWidth-element.clientWidth<=1 || event.clientX-element.getBoundingClientRect().left<labelWidth) return;
+    event.preventDefault();
+    dragState={pointerId:event.pointerId,startX:event.clientX,startScrollLeft:element.scrollLeft};
+    element.setPointerCapture(event.pointerId);
+}
+
+function moveTimelineDrag(event:PointerEvent):void
+{
+    if (!dragState || event.pointerId!==dragState.pointerId || !timelineScroll) return;
+    timelineScroll.scrollLeft=dragState.startScrollLeft-(event.clientX-dragState.startX);
+}
+
+function finishTimelineDrag(event:PointerEvent):void
+{
+    if (!dragState || event.pointerId!==dragState.pointerId) return;
+    const element=event.currentTarget as HTMLDivElement;
+    if (element.hasPointerCapture(event.pointerId)) element.releasePointerCapture(event.pointerId);
+    dragState=null;
+}
 </script>
 
 <svelte:head>
@@ -200,7 +234,10 @@ function focusRow(row:VisibleRow):void
 {:else if tasks.length===0}
     <p class="message">No task entries yet. Start tracking a task to see it here.</p>
 {:else if extent}
-    <main class="timeline-scroll" bind:this={timelineScroll} aria-label="Task timeline">
+    <main class="timeline-scroll" class:dragging={dragState!==null} bind:this={timelineScroll}
+        onpointerdown={startTimelineDrag} onpointermove={moveTimelineDrag}
+        onpointerup={finishTimelineDrag} onpointercancel={finishTimelineDrag}
+        aria-label="Task timeline">
         <div class="timeline-content" style={`--chart-width:${chartWidth}px`}>
             <div class="axis-row">
                 <div class="label-cell axis-label">Groups and tasks</div>
@@ -264,270 +301,10 @@ function focusRow(row:VisibleRow):void
     </main>
 {/if}
 
-<a class="back-link" href="/">← Back to tasks</a>
+<footer class="timeline-footer">
+    <a class="back-link" href="/">← Back to tasks</a>
+</footer>
 
 <style lang="sass">
-:global(html,body)
-    margin: 0
-    width: 100%
-    height: 100%
-    font-family: "figtree", sans-serif
-
-:global(body)
-    display: flex
-    flex-direction: column
-    overflow: hidden
-    background: #3a3839
-    color: #f1f1f1
-
-:global(a)
-    color: #88a2ff
-
-.page-header
-    display: flex
-    align-items: center
-    justify-content: space-between
-    gap: 20px
-    padding: 18px 24px 14px
-
-    h1
-        margin: 0 0 3px
-        font-size: 23px
-        font-weight: 600
-
-    p
-        margin: 0
-        color: #c2c2c2
-        font-size: 14px
-
-.back-link
-    position: absolute
-    left: 10px
-    bottom: 7px
-    z-index: 6
-    white-space: nowrap
-
-.message
-    margin: auto
-    padding: 20px
-    color: #d5d5d5
-    text-align: center
-
-    &.error
-        color: #ffb2a6
-
-.timeline-scroll
-    flex: 1
-    min-height: 0
-    overflow: auto
-    padding-bottom: 34px
-    border-top: 1px solid #555153
-
-.timeline-content
-    width: max-content
-    min-width: 100%
-
-.axis-row, .timeline-row
-    display: grid
-    grid-template-columns: 260px var(--chart-width)
-
-.axis-row
-    position: sticky
-    top: 0
-    z-index: 4
-    height: 47px
-    background: #302e2f
-    border-bottom: 1px solid #777273
-
-.label-cell
-    position: sticky
-    left: 0
-    z-index: 2
-    display: flex
-    align-items: center
-    min-width: 0
-    padding: 0 12px 0 var(--indent, 12px)
-    overflow: hidden
-    background: #3a3839
-    border-right: 1px solid #5a5658
-    white-space: nowrap
-    text-overflow: ellipsis
-
-.row-label-content
-    display: flex
-    align-items: center
-    gap: 5px
-    width: 100%
-    min-width: 0
-
-.row-title
-    min-width: 0
-    overflow: hidden
-    text-overflow: ellipsis
-
-.axis-label
-    z-index: 5
-    background: #302e2f
-    color: #f5dda9
-    font-weight: 600
-
-.chart
-    position: relative
-    width: var(--chart-width)
-    overflow: hidden
-
-.axis-chart
-    overflow: visible
-
-.tick
-    position: absolute
-    top: 0
-    bottom: 0
-    width: 1px
-    border-left: 1px solid #5b5759
-    color: #dedbdd
-    font-size: 11px
-
-    span
-        position: absolute
-        left: 5px
-        top: 7px
-        white-space: nowrap
-
-.range-label
-    position: absolute
-    top: 27px
-    color: #aaa5a7
-    font-size: 10px
-    white-space: nowrap
-
-.start-label
-    left: 5px
-
-.end-label
-    right: 5px
-
-.timeline-row
-    min-height: var(--row-height)
-    border-bottom: 1px solid #504c4e
-
-.group-row
-    background: #403d3f
-
-.leaf-row
-    background: #383637
-
-.group-toggle
-    display: flex
-    align-items: center
-    gap: 6px
-    flex: 1
-    min-width: 0
-    padding: 0
-    border: 0
-    color: inherit
-    background: transparent
-    font: inherit
-    text-align: left
-    white-space: nowrap
-    overflow: hidden
-    cursor: pointer
-
-    &:disabled
-        cursor: default
-
-.chevron
-    width: 14px
-    color: #f5dda9
-    text-align: center
-
-.focus-button
-    flex: 0 0 24px
-    display: flex
-    align-items: center
-    justify-content: center
-    width: 24px
-    height: 24px
-    padding: 3px
-    border: 0
-    border-radius: 4px
-    color: #d4d0d2
-    background: transparent
-    cursor: pointer
-
-    &:hover:not(:disabled), &:focus-visible
-        color: #fff
-        background: #5b5658
-
-    &:disabled
-        color: #777274
-        cursor: default
-
-    svg
-        width: 17px
-        height: 17px
-        fill: none
-        stroke: currentColor
-        stroke-width: 1.7
-        stroke-linecap: round
-
-.leaf-label
-    overflow: hidden
-    text-overflow: ellipsis
-
-.row-chart
-    min-height: var(--row-height)
-    background-image: linear-gradient(to right, transparent calc(100% - 1px), #454143 1px)
-
-.grid-line
-    position: absolute
-    z-index: 0
-    top: 0
-    bottom: 0
-    width: 1px
-    background: #514d4f
-    opacity: .7
-
-.day-boundary
-    position: absolute
-    z-index: 1
-    top: 0
-    bottom: 0
-    width: 1px
-    border-left: 1px dashed #c56b70
-    pointer-events: none
-
-.axis-boundary
-    z-index: 2
-    border-left-style: solid
-    border-left-width: 2px
-
-.bar
-    position: absolute
-    z-index: 1
-    display: block
-    height: 13px
-    min-width: 2px
-    border-radius: 3px
-    box-sizing: border-box
-
-.group-bar
-    top: 12px !important
-    height: 14px
-    background: #d6a84d
-    opacity: .82
-
-.task-bar
-    background: #88a2ff
-
-.running
-    background: repeating-linear-gradient(135deg,#a7b8ff 0,#a7b8ff 5px,#586eaf 5px,#586eaf 10px)
-    outline: 1px solid #d5ddff
-
-@media (max-width: 650px)
-    .page-header
-        padding: 14px
-
-    .axis-row, .timeline-row
-        grid-template-columns: 190px var(--chart-width)
+    @use "./timeline.sass"
 </style>
