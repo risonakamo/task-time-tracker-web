@@ -11,6 +11,10 @@
     background: #3a3839
     color: #f1f1f1
 
+:global(body *)
+    user-select: none
+    -webkit-user-select: none
+
 :global(a)
     color: #88a2ff
 
@@ -91,9 +95,31 @@
 
 .day-mode-state
     min-width: 34px
-    padding: 7px 10px
+    padding: 7px 2px
     border-left: 1px solid rgba(245,247,255,.55)
     text-align: center
+
+.day-mode-button.on
+    background: #3f8968
+    border-color: #75bd99
+
+.day-mode-button.off
+    background: #a66d53
+    border-color: #d59c7c
+
+.day-mode-button.on:hover
+    background: #56a67d
+
+.day-mode-button.off:hover
+    background: #c18162
+
+.day-mode-button.on:active
+    background: #327050
+    opacity: .68
+
+.day-mode-button.off:active
+    background: #89583f
+    opacity: .68
 
 .back-link
     white-space: nowrap

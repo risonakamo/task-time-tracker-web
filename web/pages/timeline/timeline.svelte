@@ -365,7 +365,8 @@ function finishTimelineDrag(event:PointerEvent):void
         <button class="collapse-all-button" onclick={collapseAll} disabled={expanded.size===0}>
             Collapse all
         </button>
-        <button class="day-mode-button" onclick={toggleDayMode} aria-pressed={dayMode}
+        <button class="day-mode-button" class:on={dayMode} class:off={!dayMode}
+            onclick={toggleDayMode} aria-pressed={dayMode}
             aria-label={`Day mode ${dayMode?"on":"off"}`}>
             <span class="day-mode-label">Day mode</span>
             <span class="day-mode-state">{dayMode?"On":"Off"}</span>
