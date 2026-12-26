@@ -4,38 +4,64 @@ import {SvelteSet} from "svelte/reactivity";
 import {getState} from "@/lib/ttt-api";
 import {buildTimeline,type TimelineBar,type TimelineGroup,type TimelineLeafRow} from "./timeline-model";
 
+/** One group or task row after applying the current expansion and day mode. */
 interface VisibleRow
 {
+    /** Stable key used by Svelte's keyed row rendering. */
     key:string
+    /** Display title shown in the left label column. */
     title:string
+    /** Nesting depth used to indent the label. */
     depth:number
+    /** Group model when this row represents a group. */
     group:TimelineGroup|null
+    /** Leaf model when this row represents a task title row. */
     leaf:TimelineLeafRow|null
+    /** Whether the group contains rows that can be expanded. */
     hasChildren:boolean
+    /** Displayed start timestamp, adjusted for day mode on top-level groups. */
     from:number|null
+    /** Displayed end timestamp, adjusted for day mode on top-level groups. */
     to:number|null
 }
 
+/** Pointer and scroll positions saved while panning the timeline. */
 interface TimelineDrag
 {
+    /** Pointer currently captured by the timeline scroll container. */
     pointerId:number
+    /** Pointer's horizontal position when the drag began. */
     startX:number
+    /** Horizontal scroll offset when the drag began. */
     startScrollLeft:number
 }
 
+/** Entries loaded from the server and used to build the timeline rows. */
 let tasks:TimeEntry[]=$state([]);
+/** True until the initial task-state request has settled. */
 let loading:boolean=$state(true);
+/** User-facing message set when loading task state fails. */
 let loadError:string=$state("");
+/** Current local time in Unix seconds, refreshed once per second for running bars. */
 let now:number=$state(Date.now()/1000);
+/** Keys of groups whose child rows are currently visible. */
 let expanded:SvelteSet<string>=$state(new SvelteSet());
+/** Scroll container used for timeline panning, zooming, and row focusing. */
 let timelineScroll:HTMLDivElement|undefined=$state();
+/** Horizontal scale multiplier changed by Shift+wheel zoom. */
 let zoomScale:number=$state(1);
+/** Measured scroll-container width used to size the chart. */
 let viewportWidth:number=$state(1000);
+/** Active drag gesture, or null when the user is not panning. */
 let dragState:TimelineDrag|null=$state(null);
+/** Whether top-level group spans are rounded out to 6 AM day boundaries. */
 let dayMode:boolean=$state(false);
+/** Current horizontal scroll offset used to keep day labels visible while scrolling. */
 let scrollX:number=$state(0);
 
+/** Hierarchical groups and leaf rows computed from the current task data. */
 const groups:TimelineGroup[]=$derived(buildTimeline(tasks,now));
+/** Unrounded timestamp range across all task entries. */
 const baseExtent=$derived.by(()=>{
     const starts:number[]=[];
     const ends:number[]=[];
@@ -57,6 +83,7 @@ const baseExtent=$derived.by(()=>{
     }
     return {min,max};
 });
+/** Chart range, expanded to include rounded top-level groups when day mode is on. */
 const extent=$derived.by(()=>{
     if (!baseExtent || !dayMode) return baseExtent;
     const roundedRanges=groups
@@ -68,11 +95,15 @@ const extent=$derived.by(()=>{
         max:Math.max(baseExtent.max,...roundedRanges.map(range=>range.end)),
     };
 });
+/** Default chart width chosen from the full timeline duration. */
 const baseChartWidth:number=$derived(extent
     ? Math.max(900,Math.min(2800,(extent.max-extent.min)/3600*70))
     : 900);
+/** Label column width for desktop and narrow layouts. */
 const labelColumnWidth:number=$derived(viewportWidth<=650?190:260);
+/** Current chart width after applying viewport sizing and zoom. */
 const chartWidth:number=$derived(Math.max(400,viewportWidth-labelColumnWidth,baseChartWidth*zoomScale));
+/** Local 6 AM boundaries that fall within the chart range. */
 const dayBoundaries:number[]=$derived.by(()=>{
     if (!extent) return [];
     const first=new Date(extent.min*1000);
@@ -88,6 +119,7 @@ const dayBoundaries:number[]=$derived.by(()=>{
     }
     return boundaries;
 });
+/** Local date segments, including labels and relative day numbers. */
 const datePartFormatter=new Intl.DateTimeFormat(undefined,{month:"short",day:"numeric"});
 const weekdayFormatter=new Intl.DateTimeFormat(undefined,{weekday:"short"});
 const daySegments=$derived.by(()=>{
@@ -118,8 +150,10 @@ const daySegments=$derived.by(()=>{
     }
     return segments;
 });
+/** Rows visible under the current group expansion and day-mode settings. */
 const visibleRows:VisibleRow[]=$derived.by(()=>{
     const rows:VisibleRow[]=[];
+    /** Append a group and its visible descendants to the flat display list. */
     const visit=(group:TimelineGroup,depth:number):void=>{
         const range=group.start===null || group.end===null
             ? {from:null,to:null}
@@ -140,6 +174,7 @@ const visibleRows:VisibleRow[]=$derived.by(()=>{
     for (const group of groups) visit(group,0);
     return rows;
 });
+/** Local-time tick timestamps selected for the current range and chart width. */
 const ticks=$derived.by(()=>{
     if (!extent) return [] as number[];
     const span=extent.max-extent.min;
@@ -152,31 +187,42 @@ const ticks=$derived.by(()=>{
     return result;
 });
 
+/** Local 24-hour formatter used for the lower axis row. */
 const timeFormatter=new Intl.DateTimeFormat(undefined,{hour:"2-digit",minute:"2-digit",hourCycle:"h23"});
+/** Detailed local timestamp formatter used in bar tooltips and labels. */
 const detailFormatter=new Intl.DateTimeFormat(undefined,{year:"numeric",month:"short",day:"numeric",hour:"2-digit",minute:"2-digit",second:"2-digit",hourCycle:"h23"});
 
+/** Fetch task data and keep the displayed endpoint of running tasks current. */
 onMount(()=>{
     let alive=true;
     getState().then(state=>{
+        // Store the server response while the component is still mounted.
         if (alive) tasks=state.allTasks;
     }).catch(()=>{
+        // Show a clear message if the initial state request fails.
         if (alive) loadError="Could not load task data.";
     }).finally(()=>{
+        // Stop showing the loading message after either success or failure.
         if (alive) loading=false;
     });
+    // Refresh running-task endpoints once per second.
     const timer=window.setInterval(()=>now=Date.now()/1000,1000);
     return ()=>{
+        // Avoid updating state after unmount and stop the timer.
         alive=false;
         window.clearInterval(timer);
     };
 });
 
+/** Attach resize and Shift+wheel listeners to the timeline once it is rendered. */
 $effect(()=>{
     const element=timelineScroll;
     if (!element) return;
+    /** Keep chart sizing in sync with the scroll container. */
     const resize=():void=>{
         viewportWidth=element.clientWidth;
     };
+    /** Zoom around the pointer when Shift is held during wheel scrolling. */
     const wheel=(event:WheelEvent):void=>{
         if (!event.shiftKey || !extent) return;
         event.preventDefault();
@@ -197,11 +243,13 @@ $effect(()=>{
     window.addEventListener("resize",resize);
     element.addEventListener("wheel",wheel,{passive:false});
     return ()=>{
+        // Remove listeners when the timeline element is replaced or unmounted.
         window.removeEventListener("resize",resize);
         element.removeEventListener("wheel",wheel);
     };
 });
 
+/** Toggle visibility of one group's child rows. */
 function toggleGroup(key:string):void
 {
     if (expanded.has(key)) expanded.delete(key);
@@ -209,16 +257,19 @@ function toggleGroup(key:string):void
     expanded=new SvelteSet(expanded);
 }
 
+/** Hide every expanded group's descendants. */
 function collapseAll():void
 {
     expanded=new SvelteSet();
 }
 
+/** Enable or disable day-boundary rounding for top-level group bars. */
 function toggleDayMode():void
 {
     dayMode=!dayMode;
 }
 
+/** Return the 6 AM local boundary at or before a Unix timestamp. */
 function dayStart(value:number):number
 {
     const date=new Date(value*1000);
@@ -227,6 +278,7 @@ function dayStart(value:number):number
     return date.getTime()/1000;
 }
 
+/** Return the 6 AM local boundary at or after a Unix timestamp. */
 function dayEnd(value:number):number
 {
     const boundary=dayStart(value);
@@ -236,12 +288,14 @@ function dayEnd(value:number):number
     return date.getTime()/1000;
 }
 
+/** Convert a timestamp to its clamped horizontal percentage in the chart. */
 function position(value:number):number
 {
     if (!extent) return 0;
     return Math.max(0,Math.min(100,(value-extent.min)/(extent.max-extent.min)*100));
 }
 
+/** Build the inline chart position for a bar and its overlap lane. */
 function barStyle(bar:TimelineBar):string
 {
     const left=position(bar.start);
@@ -250,11 +304,13 @@ function barStyle(bar:TimelineBar):string
     return `left:${left}%;width:${width}%;top:${8+bar.lane*18}px`;
 }
 
+/** Format the accessible and hover text for a timeline bar. */
 function barLabel(bar:TimelineBar):string
 {
     return `${bar.title || "Untitled task"}: ${detailFormatter.format(new Date(bar.start*1000))} – ${detailFormatter.format(new Date(bar.end*1000))}${bar.running?" (running, shown up to 10 minutes)":""}`;
 }
 
+/** Center a row's displayed time span in the visible chart area. */
 function focusRow(row:VisibleRow):void
 {
     if (!extent || row.from===null || row.to===null || !timelineScroll) return;
@@ -264,6 +320,7 @@ function focusRow(row:VisibleRow):void
     timelineScroll.scrollTo({left:Math.max(0,center-visibleChartWidth/2),behavior:"smooth"});
 }
 
+/** Start horizontal panning when a primary-button drag begins over the chart. */
 function startTimelineDrag(event:PointerEvent):void
 {
     const element=event.currentTarget as HTMLDivElement;
@@ -276,12 +333,14 @@ function startTimelineDrag(event:PointerEvent):void
     element.setPointerCapture(event.pointerId);
 }
 
+/** Update horizontal scroll as the captured pointer moves. */
 function moveTimelineDrag(event:PointerEvent):void
 {
     if (!dragState || event.pointerId!==dragState.pointerId || !timelineScroll) return;
     timelineScroll.scrollLeft=dragState.startScrollLeft-(event.clientX-dragState.startX);
 }
 
+/** Release the captured pointer and end the current pan gesture. */
 function finishTimelineDrag(event:PointerEvent):void
 {
     if (!dragState || event.pointerId!==dragState.pointerId) return;
