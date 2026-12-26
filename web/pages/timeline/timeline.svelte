@@ -91,8 +91,9 @@ const dayBoundaries:number[]=$derived.by(()=>{
 const datePartFormatter=new Intl.DateTimeFormat(undefined,{month:"short",day:"numeric"});
 const weekdayFormatter=new Intl.DateTimeFormat(undefined,{weekday:"short"});
 const daySegments=$derived.by(()=>{
-    if (!extent) return [] as Array<{left:number;width:number;label:string}>;
-    const segments:Array<{left:number;width:number;label:string}>=[];
+    if (!extent) return [] as Array<{left:number;width:number;label:string;dayNumber:number}>;
+    const segments:Array<{left:number;width:number;label:string;dayNumber:number}>=[];
+    let dayNumber=1;
     const first=new Date(extent.min*1000);
     first.setHours(6,0,0,0);
     if (first.getTime()/1000>extent.min) first.setDate(first.getDate()-1);
@@ -111,7 +112,9 @@ const daySegments=$derived.by(()=>{
         segments.push({
             left,width:right-left,
             label:`${datePartFormatter.format(boundary)}, ${weekdayFormatter.format(boundary)}`,
+            dayNumber,
         });
+        dayNumber++;
     }
     return segments;
 });
@@ -329,7 +332,8 @@ function finishTimelineDrag(event:PointerEvent):void
                 <div class="chart axis-chart">
                     {#each daySegments as segment (segment.label+segment.left)}
                         <div class="day-date-segment" style={`left:${segment.left}px;width:${segment.width}px`}>
-                            <span class="day-date-label" style={`transform:translateX(${Math.max(0,Math.min(scrollX-segment.left,segment.width-100))}px)`}>
+                            <span class="day-date-label" style={`transform:translateX(${Math.max(0,Math.min(scrollX-segment.left,segment.width-140))}px)`}>
+                                <span class="day-counter">{segment.dayNumber}</span>
                                 {segment.label}
                             </span>
                         </div>
