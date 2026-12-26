@@ -152,6 +152,7 @@
         user-select: none
 
 .timeline-content
+    position: relative
     width: max-content
     min-width: 100%
 
@@ -260,6 +261,12 @@
 .leaf-row
     background: #383637
 
+.timeline-row.hovered, .timeline-row:hover
+    background: #302e3061
+
+    .label-cell, .row-chart
+        background-color: #302e3061
+
 .group-toggle
     display: flex
     align-items: center
@@ -354,6 +361,29 @@
     min-width: 2px
     border-radius: 3px
     box-sizing: border-box
+
+.cursor-guide
+    position: absolute
+    z-index: 7
+    top: 0
+    bottom: 0
+    width: 0
+    border-left: 2px solid rgba(89,216,126,.48)
+    pointer-events: none
+
+.cursor-time
+    position: absolute
+    z-index: 3
+    top: 28px
+    padding: 2px 5px
+    border: 1px solid #62b977
+    border-radius: 4px
+    color: #e7f7ea
+    background: #285c37
+    font-size: 11px
+    font-weight: 600
+    line-height: 1.2
+    white-space: nowrap
 
 .group-bar
     top: 12px !important

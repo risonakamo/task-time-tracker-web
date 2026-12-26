@@ -58,6 +58,14 @@ let dragState:TimelineDrag|null=$state(null);
 let dayMode:boolean=$state(false);
 /** Current horizontal scroll offset used to keep day labels visible while scrolling. */
 let scrollX:number=$state(0);
+/** Timeline timestamp and content coordinates currently under the pointer. */
+let hoverTime:number|null=$state(null);
+let hoverX:number|null=$state(null);
+/** Stable key of the row currently under the pointer. */
+let hoverRowKey:string|null=$state(null);
+/** Last pointer screen coordinates, reused when scrolling moves the chart. */
+let hoverClientX:number|null=$state(null);
+let hoverClientY:number|null=$state(null);
 
 /** Hierarchical groups and leaf rows computed from the current task data. */
 const groups:TimelineGroup[]=$derived(buildTimeline(tasks,now));
@@ -189,6 +197,8 @@ const ticks=$derived.by(()=>{
 
 /** Local 24-hour formatter used for the lower axis row. */
 const timeFormatter=new Intl.DateTimeFormat(undefined,{hour:"2-digit",minute:"2-digit",hourCycle:"h23"});
+/** Local 24-hour formatter used for the precise pointer hover timestamp. */
+const cursorTimeFormatter=new Intl.DateTimeFormat(undefined,{hour:"2-digit",minute:"2-digit",second:"2-digit",hourCycle:"h23"});
 /** Detailed local timestamp formatter used in bar tooltips and labels. */
 const detailFormatter=new Intl.DateTimeFormat(undefined,{year:"numeric",month:"short",day:"numeric",hour:"2-digit",minute:"2-digit",second:"2-digit",hourCycle:"h23"});
 
@@ -336,8 +346,66 @@ function startTimelineDrag(event:PointerEvent):void
 /** Update horizontal scroll as the captured pointer moves. */
 function moveTimelineDrag(event:PointerEvent):void
 {
+    updateTimelineHover(event);
     if (!dragState || event.pointerId!==dragState.pointerId || !timelineScroll) return;
     timelineScroll.scrollLeft=dragState.startScrollLeft-(event.clientX-dragState.startX);
+}
+
+/** Show the local timestamp under the pointer while it is over the chart. */
+function updateTimelineHover(event:PointerEvent):void
+{
+    hoverClientX=event.clientX;
+    hoverClientY=event.clientY;
+    updateTimelineHoverAt(event.clientX,event.clientY);
+}
+
+/** Recalculate the cursor timestamp after pointer movement or horizontal scroll. */
+function updateTimelineHoverAt(clientX:number,clientY:number):void
+{
+    if (!extent || !timelineScroll) return;
+    const element=timelineScroll;
+    const rect=element.getBoundingClientRect();
+    const labelWidth=element.querySelector<HTMLElement>(".axis-label")?.getBoundingClientRect().width??labelColumnWidth;
+    const viewportX=clientX-rect.left;
+    const viewportY=clientY-rect.top;
+    const rowElement=document.elementFromPoint(clientX,clientY)?.closest<HTMLElement>(".timeline-row");
+    hoverRowKey=rowElement?.dataset.rowKey??null;
+    if (viewportX<0 || viewportX>rect.width || viewportY<0 || viewportY>rect.height)
+    {
+        clearTimelineHover();
+        return;
+    }
+    if (viewportX<labelWidth)
+    {
+        hoverTime=null;
+        hoverX=null;
+        return;
+    }
+    const chartX=Math.max(0,Math.min(chartWidth,element.scrollLeft+viewportX-labelWidth));
+    hoverX=chartX;
+    hoverTime=extent.min+(chartX/chartWidth)*(extent.max-extent.min);
+}
+
+/** Hide the cursor guide when the pointer leaves the chart area. */
+function clearTimelineHover():void
+{
+    if (dragState) return;
+    hoverTime=null;
+    hoverX=null;
+    hoverRowKey=null;
+    hoverClientX=null;
+    hoverClientY=null;
+}
+
+/** Track horizontal scroll and keep the hover guide under a stationary pointer. */
+function onTimelineScroll():void
+{
+    if (!timelineScroll) return;
+    scrollX=timelineScroll.scrollLeft;
+    if (hoverClientX!==null && hoverClientY!==null)
+    {
+        updateTimelineHoverAt(hoverClientX,hoverClientY);
+    }
 }
 
 /** Release the captured pointer and end the current pan gesture. */
@@ -347,6 +415,7 @@ function finishTimelineDrag(event:PointerEvent):void
     const element=event.currentTarget as HTMLDivElement;
     if (element.hasPointerCapture(event.pointerId)) element.releasePointerCapture(event.pointerId);
     dragState=null;
+    updateTimelineHover(event);
 }
 </script>
 
@@ -382,9 +451,10 @@ function finishTimelineDrag(event:PointerEvent):void
     <p class="message">No task entries yet. Start tracking a task to see it here.</p>
 {:else if extent}
     <main class="timeline-scroll" class:dragging={dragState!==null} bind:this={timelineScroll}
-        onscroll={()=>scrollX=timelineScroll?.scrollLeft??0}
+        onscroll={onTimelineScroll}
         onpointerdown={startTimelineDrag} onpointermove={moveTimelineDrag}
         onpointerup={finishTimelineDrag} onpointercancel={finishTimelineDrag}
+        onpointerleave={clearTimelineHover}
         aria-label="Task timeline">
         <div class="timeline-content" style={`--chart-width:${chartWidth}px`}>
             <div class="axis-row">
@@ -406,11 +476,18 @@ function finishTimelineDrag(event:PointerEvent):void
                             <span>{timeFormatter.format(new Date(tick*1000))}</span>
                         </div>
                     {/each}
+                    {#if hoverX!==null && hoverTime!==null}
+                        <span class="cursor-time" style={`left:${hoverX+4}px`} aria-hidden="true">
+                            {cursorTimeFormatter.format(new Date(hoverTime*1000))}
+                        </span>
+                    {/if}
                 </div>
             </div>
             {#each visibleRows as row (row.key)}
                 {@const rowHeight=row.leaf?Math.max(34,row.leaf.laneCount*18+8):38}
-                <div class={`timeline-row ${row.group?"group-row":"leaf-row"}`} style={`--row-height:${rowHeight}px`}>
+                <div class={`timeline-row ${row.group?"group-row":"leaf-row"}`}
+                    class:hovered={hoverRowKey===row.key} data-row-key={row.key}
+                    style={`--row-height:${rowHeight}px`}>
                     <div class="label-cell" style={`--indent:${12+row.depth*18}px`}>
                         <div class="row-label-content">
                             {#if row.group}
@@ -451,6 +528,10 @@ function finishTimelineDrag(event:PointerEvent):void
                     </div>
                 </div>
             {/each}
+            {#if hoverX!==null && hoverTime!==null}
+                <div class="cursor-guide" style={`left:${labelColumnWidth+hoverX}px`} aria-hidden="true">
+                </div>
+            {/if}
         </div>
     </main>
 {/if}
