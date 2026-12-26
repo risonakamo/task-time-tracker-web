@@ -161,6 +161,11 @@ function toggleGroup(key:string):void
     expanded=new SvelteSet(expanded);
 }
 
+function collapseAll():void
+{
+    expanded=new SvelteSet();
+}
+
 function position(value:number):number
 {
     if (!extent) return 0;
@@ -223,9 +228,16 @@ function finishTimelineDrag(event:PointerEvent):void
 <header class="page-header">
     <div>
         <h1>Task timeline</h1>
-        <p>Task entries arranged by local date and time.</p>
     </div>
 </header>
+
+<div class="timeline-toolbar" aria-label="Timeline controls">
+    <div class="toolbar-actions">
+        <button class="collapse-all-button" onclick={collapseAll} disabled={expanded.size===0}>
+            Collapse all
+        </button>
+    </div>
+</div>
 
 {#if loading}
     <p class="message">Loading tasks…</p>
