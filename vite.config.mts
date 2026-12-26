@@ -49,6 +49,7 @@ export default defineConfig({
         rollupOptions:{
             input:{
                 "index":`${__dirname}/web/html/index.html`,
+                "timeline/index":`${__dirname}/web/html/timeline/index.html`,
             },
 
             onLog(level:LogLevel,log:RollupLog,handler:LogHandler):void

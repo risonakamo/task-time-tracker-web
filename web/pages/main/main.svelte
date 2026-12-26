@@ -518,6 +518,7 @@ async function onRedoClick():Promise<void>
 </div>
 
 <div class="global-control">
+    <a href="/timeline/">Timeline</a>
     <a href="javascript:;" onclick={onDataDirOpen}>Data folder</a>
     <a href="javascript:;" onclick={onClose}>Exit</a>
 </div>
