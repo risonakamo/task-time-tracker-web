@@ -65,6 +65,36 @@
         opacity: .48
         cursor: default
 
+.day-mode-button
+    display: flex
+    align-items: center
+    padding: 0
+    border: 1px solid #849bdf
+    border-radius: 7px
+    color: #f5f7ff
+    background: #637fc9
+    font: inherit
+    font-size: 13px
+    font-weight: 600
+    cursor: pointer
+    transition: background-color 100ms ease, opacity 100ms ease
+
+    &:hover
+        background: #7d97e3
+
+    &:active
+        background: #526cac
+        opacity: .68
+
+.day-mode-label
+    padding: 7px 12px
+
+.day-mode-state
+    min-width: 34px
+    padding: 7px 10px
+    border-left: 1px solid rgba(245,247,255,.55)
+    text-align: center
+
 .back-link
     white-space: nowrap
 
@@ -107,7 +137,7 @@
     position: sticky
     top: 0
     z-index: 4
-    height: 47px
+    height: 53px
     background: #302e2f
     border-bottom: 1px solid #777273
 
@@ -153,9 +183,29 @@
 .axis-chart
     overflow: visible
 
-.tick
+.day-date-segment
     position: absolute
     top: 0
+    height: 26px
+    overflow: hidden
+    pointer-events: none
+
+.day-date-label
+    position: absolute
+    top: 5px
+    left: 8px
+    display: block
+    width: 100px
+    overflow: hidden
+    color: #f5dda9
+    font-size: 12px
+    font-weight: 600
+    white-space: nowrap
+    text-overflow: ellipsis
+
+.tick
+    position: absolute
+    top: 26px
     bottom: 0
     width: 1px
     border-left: 1px solid #5b5759
@@ -165,21 +215,8 @@
     span
         position: absolute
         left: 5px
-        top: 7px
+        top: 3px
         white-space: nowrap
-
-.range-label
-    position: absolute
-    top: 27px
-    color: #aaa5a7
-    font-size: 10px
-    white-space: nowrap
-
-.start-label
-    left: 5px
-
-.end-label
-    right: 5px
 
 .timeline-row
     min-height: var(--row-height)

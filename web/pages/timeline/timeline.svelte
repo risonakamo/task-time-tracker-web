@@ -32,9 +32,11 @@ let timelineScroll:HTMLDivElement|undefined=$state();
 let zoomScale:number=$state(1);
 let viewportWidth:number=$state(1000);
 let dragState:TimelineDrag|null=$state(null);
+let dayMode:boolean=$state(false);
+let scrollX:number=$state(0);
 
 const groups:TimelineGroup[]=$derived(buildTimeline(tasks,now));
-const extent=$derived.by(()=>{
+const baseExtent=$derived.by(()=>{
     const starts:number[]=[];
     const ends:number[]=[];
     for (const entry of tasks)
@@ -54,6 +56,17 @@ const extent=$derived.by(()=>{
         max=center+1800;
     }
     return {min,max};
+});
+const extent=$derived.by(()=>{
+    if (!baseExtent || !dayMode) return baseExtent;
+    const roundedRanges=groups
+        .filter(group=>group.start!==null && group.end!==null)
+        .map(group=>({start:dayStart(group.start!),end:dayEnd(group.end!)}));
+    if (roundedRanges.length===0) return baseExtent;
+    return {
+        min:Math.min(baseExtent.min,...roundedRanges.map(range=>range.start)),
+        max:Math.max(baseExtent.max,...roundedRanges.map(range=>range.end)),
+    };
 });
 const baseChartWidth:number=$derived(extent
     ? Math.max(900,Math.min(2800,(extent.max-extent.min)/3600*70))
@@ -75,11 +88,43 @@ const dayBoundaries:number[]=$derived.by(()=>{
     }
     return boundaries;
 });
+const datePartFormatter=new Intl.DateTimeFormat(undefined,{month:"short",day:"numeric"});
+const weekdayFormatter=new Intl.DateTimeFormat(undefined,{weekday:"short"});
+const daySegments=$derived.by(()=>{
+    if (!extent) return [] as Array<{left:number;width:number;label:string}>;
+    const segments:Array<{left:number;width:number;label:string}>=[];
+    const first=new Date(extent.min*1000);
+    first.setHours(6,0,0,0);
+    if (first.getTime()/1000>extent.min) first.setDate(first.getDate()-1);
+    for (const day=new Date(first);day.getTime()/1000<extent.max;day.setDate(day.getDate()+1))
+    {
+        const boundary=new Date(day);
+        boundary.setHours(6,0,0,0);
+        const next=new Date(boundary);
+        next.setDate(next.getDate()+1);
+        next.setHours(6,0,0,0);
+        const start=Math.max(extent.min,boundary.getTime()/1000);
+        const end=Math.min(extent.max,next.getTime()/1000);
+        if (end<=start) continue;
+        const left=position(start)/100*chartWidth;
+        const right=position(end)/100*chartWidth;
+        segments.push({
+            left,width:right-left,
+            label:`${datePartFormatter.format(boundary)}, ${weekdayFormatter.format(boundary)}`,
+        });
+    }
+    return segments;
+});
 const visibleRows:VisibleRow[]=$derived.by(()=>{
     const rows:VisibleRow[]=[];
     const visit=(group:TimelineGroup,depth:number):void=>{
+        const range=group.start===null || group.end===null
+            ? {from:null,to:null}
+            : dayMode && depth===0
+                ? {from:dayStart(group.start),to:dayEnd(group.end)}
+                : {from:group.start,to:group.end};
         rows.push({key:group.key,title:group.title,depth,group,leaf:null,hasChildren:group.children.length>0,
-            from:group.start,to:group.end});
+            from:range.from,to:range.to});
         if (!expanded.has(group.key)) return;
         for (const child of group.children)
         {
@@ -96,7 +141,7 @@ const ticks=$derived.by(()=>{
     if (!extent) return [] as number[];
     const span=extent.max-extent.min;
     const options=[300,600,900,1800,3600,7200,14400,21600,43200,86400,172800,604800,1209600,2592000,7776000,31536000];
-    const target=span/Math.max(4,chartWidth/150);
+    const target=span/Math.max(5,chartWidth/120);
     const step=options.find(value=>value>=target)??31536000;
     const first=Math.ceil(extent.min/step)*step;
     const result:number[]=[];
@@ -104,8 +149,8 @@ const ticks=$derived.by(()=>{
     return result;
 });
 
-const dateFormatter=new Intl.DateTimeFormat(undefined,{month:"short",day:"numeric",hour:"numeric",minute:"2-digit"});
-const detailFormatter=new Intl.DateTimeFormat(undefined,{year:"numeric",month:"short",day:"numeric",hour:"numeric",minute:"2-digit",second:"2-digit"});
+const timeFormatter=new Intl.DateTimeFormat(undefined,{hour:"2-digit",minute:"2-digit",hourCycle:"h23"});
+const detailFormatter=new Intl.DateTimeFormat(undefined,{year:"numeric",month:"short",day:"numeric",hour:"2-digit",minute:"2-digit",second:"2-digit",hourCycle:"h23"});
 
 onMount(()=>{
     let alive=true;
@@ -164,6 +209,28 @@ function toggleGroup(key:string):void
 function collapseAll():void
 {
     expanded=new SvelteSet();
+}
+
+function toggleDayMode():void
+{
+    dayMode=!dayMode;
+}
+
+function dayStart(value:number):number
+{
+    const date=new Date(value*1000);
+    date.setHours(6,0,0,0);
+    if (date.getTime()/1000>value) date.setDate(date.getDate()-1);
+    return date.getTime()/1000;
+}
+
+function dayEnd(value:number):number
+{
+    const boundary=dayStart(value);
+    if (Math.abs(boundary-value)<0.001) return boundary;
+    const date=new Date(boundary*1000);
+    date.setDate(date.getDate()+1);
+    return date.getTime()/1000;
 }
 
 function position(value:number):number
@@ -236,6 +303,11 @@ function finishTimelineDrag(event:PointerEvent):void
         <button class="collapse-all-button" onclick={collapseAll} disabled={expanded.size===0}>
             Collapse all
         </button>
+        <button class="day-mode-button" onclick={toggleDayMode} aria-pressed={dayMode}
+            aria-label={`Day mode ${dayMode?"on":"off"}`}>
+            <span class="day-mode-label">Day mode</span>
+            <span class="day-mode-state">{dayMode?"On":"Off"}</span>
+        </button>
     </div>
 </div>
 
@@ -247,6 +319,7 @@ function finishTimelineDrag(event:PointerEvent):void
     <p class="message">No task entries yet. Start tracking a task to see it here.</p>
 {:else if extent}
     <main class="timeline-scroll" class:dragging={dragState!==null} bind:this={timelineScroll}
+        onscroll={()=>scrollX=timelineScroll?.scrollLeft??0}
         onpointerdown={startTimelineDrag} onpointermove={moveTimelineDrag}
         onpointerup={finishTimelineDrag} onpointercancel={finishTimelineDrag}
         aria-label="Task timeline">
@@ -254,16 +327,21 @@ function finishTimelineDrag(event:PointerEvent):void
             <div class="axis-row">
                 <div class="label-cell axis-label">Groups and tasks</div>
                 <div class="chart axis-chart">
+                    {#each daySegments as segment (segment.label+segment.left)}
+                        <div class="day-date-segment" style={`left:${segment.left}px;width:${segment.width}px`}>
+                            <span class="day-date-label" style={`transform:translateX(${Math.max(0,Math.min(scrollX-segment.left,segment.width-100))}px)`}>
+                                {segment.label}
+                            </span>
+                        </div>
+                    {/each}
                     {#each dayBoundaries as boundary (boundary)}
                         <i class="day-boundary axis-boundary" style={`left:${position(boundary)}%`} title="6:00 AM local day boundary"></i>
                     {/each}
                     {#each ticks as tick (tick)}
                         <div class="tick" style={`left:${position(tick)}%`}>
-                            <span>{dateFormatter.format(new Date(tick*1000))}</span>
+                            <span>{timeFormatter.format(new Date(tick*1000))}</span>
                         </div>
                     {/each}
-                    <span class="range-label start-label">{dateFormatter.format(new Date(extent.min*1000))}</span>
-                    <span class="range-label end-label">{dateFormatter.format(new Date(extent.max*1000))}</span>
                 </div>
             </div>
             {#each visibleRows as row (row.key)}
@@ -299,7 +377,7 @@ function finishTimelineDrag(event:PointerEvent):void
                             <i class="grid-line" style={`left:${position(tick)}%`}></i>
                         {/each}
                         {#if row.group && row.group.start!==null && row.group.end!==null}
-                            {@const groupBar:TimelineBar={id:row.group.key,title:row.group.title,start:row.group.start,end:row.group.end,running:false,lane:0}}
+                            {@const groupBar:TimelineBar={id:row.group.key,title:row.group.title,start:row.from??row.group.start,end:row.to??row.group.end,running:false,lane:0}}
                             <span class="bar group-bar" role="img" style={barStyle(groupBar)} title={barLabel(groupBar)} aria-label={barLabel(groupBar)}></span>
                         {:else if row.leaf}
                             {#each row.leaf.bars as bar (bar.id)}
