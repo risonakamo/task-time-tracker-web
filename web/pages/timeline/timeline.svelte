@@ -55,7 +55,7 @@ let viewportWidth:number=$state(1000);
 /** Active drag gesture, or null when the user is not panning. */
 let dragState:TimelineDrag|null=$state(null);
 /** Whether top-level group spans are rounded out to 6 AM day boundaries. */
-let dayMode:boolean=$state(false);
+let dayMode:boolean=$state(true);
 /** Current horizontal scroll offset used to keep day labels visible while scrolling. */
 let scrollX:number=$state(0);
 /** Timeline timestamp and content coordinates currently under the pointer. */
@@ -552,11 +552,11 @@ function finishTimelineDrag(event:PointerEvent):void
                             {#if dayMode && row.depth===0}
                                 {#each activeGroupDays(row.group) as segment (segment.start)}
                                     {@const groupBar:TimelineBar={id:`${row.group.key}-${segment.start}`,title:row.group.title,start:segment.start,end:segment.end,running:false,lane:0}}
-                                    <span class="bar group-bar" role="img" style={barStyle(groupBar)} title={barLabel(groupBar)} aria-label={barLabel(groupBar)}></span>
+                                    <span class="bar group-bar top-level-group-bar" role="img" style={barStyle(groupBar)} title={barLabel(groupBar)} aria-label={barLabel(groupBar)}></span>
                                 {/each}
                             {:else}
                                 {@const groupBar:TimelineBar={id:row.group.key,title:row.group.title,start:row.from??row.group.start,end:row.to??row.group.end,running:false,lane:0}}
-                                <span class="bar group-bar" role="img" style={barStyle(groupBar)} title={barLabel(groupBar)} aria-label={barLabel(groupBar)}></span>
+                                <span class={`bar group-bar ${row.depth===0?"top-level-group-bar":"nested-group-bar"}`} role="img" style={barStyle(groupBar)} title={barLabel(groupBar)} aria-label={barLabel(groupBar)}></span>
                             {/if}
                         {:else if row.leaf}
                             {#each row.leaf.bars as bar (bar.id)}
