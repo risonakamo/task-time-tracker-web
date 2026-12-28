@@ -241,7 +241,7 @@ $effect(()=>{
         const pointerChartX=event.clientX-rect.left-labelWidth;
         const oldChartX=Math.max(0,Math.min(chartWidth,element.scrollLeft+pointerChartX));
         const anchor=oldChartX/chartWidth;
-        const nextScale=Math.max(0.12,Math.min(8,zoomScale*Math.exp(-event.deltaY*0.002)));
+        const nextScale=Math.max(0.12,Math.min(24,zoomScale*Math.exp(-event.deltaY*0.002)));
         if (nextScale===zoomScale) return;
         zoomScale=nextScale;
         void tick().then(()=>{
@@ -296,6 +296,37 @@ function dayEnd(value:number):number
     const date=new Date(boundary*1000);
     date.setDate(date.getDate()+1);
     return date.getTime()/1000;
+}
+
+/** Day-sized group bar segments that contain at least one descendant task. */
+function activeGroupDays(group:TimelineGroup):Array<{start:number;end:number}>
+{
+    const activeDays=new Set<number>();
+    const visit=(current:TimelineGroup):void=>{
+        for (const child of current.children)
+        {
+            if (child.kind==="group") visit(child);
+            else for (const bar of child.bars)
+            {
+                const first=dayStart(bar.start);
+                const last=dayStart(Math.max(bar.start,bar.end-0.001));
+                // dayEnd returns the same value when given an exact 6 AM boundary.
+                // Advance from just after the boundary to guarantee progress.
+                for (let start=first;start<=last;start=dayEnd(start+1)) activeDays.add(start);
+            }
+        }
+    };
+    visit(group);
+    const days=[...activeDays].sort((a,b)=>a-b);
+    const segments:Array<{start:number;end:number}>=[];
+    for (const start of days)
+    {
+        const end=dayEnd(start+1);
+        const previous=segments[segments.length-1];
+        if (previous && Math.abs(previous.end-start)<0.001) previous.end=end;
+        else segments.push({start,end});
+    }
+    return segments;
 }
 
 /** Convert a timestamp to its clamped horizontal percentage in the chart. */
@@ -518,8 +549,15 @@ function finishTimelineDrag(event:PointerEvent):void
                             <i class="grid-line" style={`left:${position(tick)}%`}></i>
                         {/each}
                         {#if row.group && row.group.start!==null && row.group.end!==null}
-                            {@const groupBar:TimelineBar={id:row.group.key,title:row.group.title,start:row.from??row.group.start,end:row.to??row.group.end,running:false,lane:0}}
-                            <span class="bar group-bar" role="img" style={barStyle(groupBar)} title={barLabel(groupBar)} aria-label={barLabel(groupBar)}></span>
+                            {#if dayMode && row.depth===0}
+                                {#each activeGroupDays(row.group) as segment (segment.start)}
+                                    {@const groupBar:TimelineBar={id:`${row.group.key}-${segment.start}`,title:row.group.title,start:segment.start,end:segment.end,running:false,lane:0}}
+                                    <span class="bar group-bar" role="img" style={barStyle(groupBar)} title={barLabel(groupBar)} aria-label={barLabel(groupBar)}></span>
+                                {/each}
+                            {:else}
+                                {@const groupBar:TimelineBar={id:row.group.key,title:row.group.title,start:row.from??row.group.start,end:row.to??row.group.end,running:false,lane:0}}
+                                <span class="bar group-bar" role="img" style={barStyle(groupBar)} title={barLabel(groupBar)} aria-label={barLabel(groupBar)}></span>
+                            {/if}
                         {:else if row.leaf}
                             {#each row.leaf.bars as bar (bar.id)}
                                 <span class={`bar task-bar ${bar.running?"running":""}`} role="img" style={barStyle(bar)} title={barLabel(bar)} aria-label={barLabel(bar)}></span>
